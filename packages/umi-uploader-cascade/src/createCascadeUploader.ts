@@ -11,7 +11,9 @@ import {
 import FormData from 'form-data';
 import fetch from 'node-fetch';
 
-const DEFAULT_ENDPOINT = 'https://api.lumera.help';
+const DEFAULT_ENDPOINT = 'https://api.cascade.lumera.io';
+
+export type CascadeNetwork = 'testnet' | 'mainnet';
 
 export type CascadeUploaderOptions = {
   /**
@@ -21,14 +23,21 @@ export type CascadeUploaderOptions = {
   apiKey: string;
   /**
    * Base URL of a cascade-api gateway. Defaults to the hosted gateway at
-   * `https://api.lumera.help`.
+   * `https://api.cascade.lumera.io`.
    */
   endpoint?: string;
   /**
+   * Lumera network to inscribe on. `'testnet'` (default) or `'mainnet'`. Use
+   * mainnet for production assets; it needs an API key with a mainnet
+   * allowance. Mainnet URIs use the gateway's path form,
+   * `{endpoint}/mainnet/download/{action_id}`, so they need no query string.
+   */
+  network?: CascadeNetwork;
+  /**
    * `'file'` (default): one Cascade action per file — every URI is
-   * `{endpoint}/download/{action_id}`.
+   * `{endpoint}/download/{action_id}` (or `{endpoint}/mainnet/download/...`).
    * `'archive'`: all files from a single `upload()` call are packed into one
-   * Cascade action — URIs are `{endpoint}/download/{action_id}/{fileName}` and
+   * Cascade action — URIs are `.../download/{action_id}/{fileName}` and
    * the base fee is paid once for the whole batch. Use this for large
    * collections (one fee instead of thousands).
    */
@@ -55,12 +64,22 @@ export function createCascadeUploader(
   /** The ulume the gateway will spend inscribing these files. */
   getUploadPriceUlume: (files: GenericFile[]) => Promise<bigint>;
 } {
-  const { apiKey, mode = 'file' } = options;
+  const { apiKey, mode = 'file', network = 'testnet' } = options;
   const endpoint = (options.endpoint ?? DEFAULT_ENDPOINT).replace(/\/+$/, '');
 
   if (!apiKey) {
     throw new Error('Cascade Gateway API key is required');
   }
+  if (network !== 'testnet' && network !== 'mainnet') {
+    throw new Error(
+      `Cascade network must be "testnet" or "mainnet", got "${network}"`
+    );
+  }
+  const query = `network=${network}`;
+  const downloadBase =
+    network === 'mainnet'
+      ? `${endpoint}/mainnet/download`
+      : `${endpoint}/download`;
 
   const failure = (
     method: string,
@@ -76,7 +95,7 @@ export function createCascadeUploader(
     );
 
   const postForm = async <T>(path: string, body: FormData): Promise<T> => {
-    const res = await fetch(`${endpoint}${path}`, {
+    const res = await fetch(`${endpoint}${path}?${query}`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${apiKey}` },
       body,
@@ -114,7 +133,7 @@ export function createCascadeUploader(
         `cascade-api /upload returned no action_id for ${file.fileName}`
       );
     }
-    return `${endpoint}/download/${data.action_id}`;
+    return `${downloadBase}/${data.action_id}`;
   };
 
   const uploadFiles = async (
@@ -146,6 +165,7 @@ export function createCascadeUploader(
     const body = new FormData();
     // cascade-api requires non-file fields to precede the first `files` part.
     body.append('name', 'umi-upload');
+    body.append('network', network);
     files.forEach((file) => {
       // Use `filepath`, not `filename`: form-data strips directories from
       // `filename`, but cascade-api derives each archive entry's path from the
@@ -160,7 +180,7 @@ export function createCascadeUploader(
     }
     options?.onProgress?.(1);
     return files.map(
-      (file) => `${endpoint}/download/${data.action_id}/${file.fileName}`
+      (file) => `${downloadBase}/${data.action_id}/${file.fileName}`
     );
   };
 
@@ -181,8 +201,10 @@ export function createCascadeUploader(
 
   const estimate = async (sizes: number[]): Promise<CascadeEstimate> => {
     if (sizes.length === 0) return { totalUlume: BigInt(0), items: [] };
-    const query = sizes.map((size) => Math.max(0, Math.ceil(size))).join(',');
-    const data = await getJson<EstimateResponse>(`/estimate?bytes=${query}`);
+    const bytes = sizes.map((size) => Math.max(0, Math.ceil(size))).join(',');
+    const data = await getJson<EstimateResponse>(
+      `/estimate?bytes=${bytes}&${query}`
+    );
     return {
       totalUlume: BigInt(data.total_ulume ?? 0),
       items: (data.items ?? []).map((item) => ({

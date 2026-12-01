@@ -1,8 +1,8 @@
 # umi-uploader-cascade
 
 A Umi uploader that stores assets **permanently** on [Lumera Cascade](https://lumera.io)
-(pay once, store forever) through a hosted [cascade-api](https://api.lumera.help)
-gateway. The URIs it returns work everywhere Umi's uploader interface is used —
+(pay once, store forever) through a hosted [cascade-api](https://api.cascade.lumera.io/docs)
+gateway, on Lumera **mainnet** or **testnet**. The URIs it returns work everywhere Umi's uploader interface is used —
 Token Metadata, Core, Candy Machine, and Bubblegum.
 
 ## Installation
@@ -29,8 +29,24 @@ const metadataUri = await umi.uploader.uploadJson({
 ```
 
 Each URI is a stable, immutable gateway URL:
-`https://api.lumera.help/download/{action_id}`. An API key is issued by the
-gateway operator — see [api.lumera.help](https://api.lumera.help).
+`https://api.cascade.lumera.io/download/{action_id}`. An API key is issued by the
+gateway operator — see [api.cascade.lumera.io](https://api.cascade.lumera.io/docs).
+
+### Mainnet and testnet
+
+The uploader inscribes on Lumera testnet by default. Use mainnet for production
+assets (the API key needs a mainnet allowance):
+
+```ts
+umi.use(cascadeUploader({ apiKey, network: 'mainnet' }));
+
+const [uri] = await umi.uploader.upload([imageFile]);
+// -> https://api.cascade.lumera.io/mainnet/download/{action_id}
+```
+
+Mainnet URIs use the gateway's path form rather than a query string, so they are
+safe to use as an on-chain `uri` or collection base URI. Fee quotes from
+`estimate` / `getUploadPriceUlume` follow the selected network.
 
 ### Archive mode (large collections)
 
@@ -43,18 +59,19 @@ action — one fee — while each file stays individually addressable:
 umi.use(cascadeUploader({ apiKey, mode: 'archive' }));
 
 const uris = await umi.uploader.upload(collectionImages);
-// -> https://api.lumera.help/download/{action_id}/imgs/1.png, .../imgs/2.png, ...
+// -> https://api.cascade.lumera.io/download/{action_id}/imgs/1.png, .../imgs/2.png, ...
 ```
 
 `uploadJson` always inscribes metadata as its own action, regardless of mode.
 
 ### Options
 
-| Option     | Default                   | Description                                                                                    |
-| ---------- | ------------------------- | ---------------------------------------------------------------------------------------------- |
-| `apiKey`   | — (required)              | Bearer key for the gateway's `/upload*` routes                                                 |
-| `endpoint` | `https://api.lumera.help` | Any cascade-api deployment                                                                     |
-| `mode`     | `'file'`                  | `'file'` = one action per file; `'archive'` = one action per `upload()` call, with per-file URLs |
+| Option     | Default                         | Description                                                                                      |
+| ---------- | ------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `apiKey`   | — (required)                    | Bearer key for the gateway's `/upload*` routes                                                   |
+| `endpoint` | `https://api.cascade.lumera.io` | Any cascade-api deployment                                                                       |
+| `network`  | `'testnet'`                     | `'testnet'` or `'mainnet'`; mainnet needs a key with a mainnet allowance                         |
+| `mode`     | `'file'`                        | `'file'` = one action per file; `'archive'` = one action per `upload()` call, with per-file URLs |
 
 ### Pricing
 

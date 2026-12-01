@@ -43,7 +43,7 @@ test.skip('it can upload one file', async (t) => {
 
   // Then the URI should be a Cascade gateway download URI.
   t.truthy(uri);
-  t.true(uri.startsWith('https://api.lumera.help/download/'));
+  t.true(uri.startsWith('https://api.cascade.lumera.io/download/'));
 
   // and it should point to the uploaded asset.
   const [asset] = await context.downloader.download([uri]);
