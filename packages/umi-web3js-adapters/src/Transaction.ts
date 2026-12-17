@@ -1,9 +1,4 @@
-import {
-  base58,
-  getTransactionV1MessageSerializer,
-  getTransactionV1Serializer,
-  Transaction,
-} from '@metaplex-foundation/umi';
+import { base58, Transaction } from '@metaplex-foundation/umi';
 import {
   SIGNATURE_LENGTH_IN_BYTES,
   Transaction as Web3JsLegacyTransaction,
@@ -13,31 +8,19 @@ import {
 import { fromWeb3JsMessage, toWeb3JsMessage } from './TransactionMessage';
 
 /**
- * A `VersionedTransaction` that can serialize V1 transactions,
- * which `@solana/web3.js` cannot do itself. Legacy and V0
- * transactions are serialized by `@solana/web3.js` as usual.
+ * @deprecated `@solana/web3.js` v3 serializes V1 transactions natively,
+ * so this subclass no longer overrides anything. Use `VersionedTransaction`
+ * from `@solana/web3.js` instead. Kept for backwards compatibility.
  */
-export class SerializableVersionedTransaction extends Web3JsTransaction {
-  serialize(): Uint8Array {
-    if (this.message.version !== 1) {
-      return super.serialize();
-    }
-    return getTransactionV1Serializer().serialize(fromWeb3JsTransaction(this));
-  }
-}
+export class SerializableVersionedTransaction extends Web3JsTransaction {}
 
 export function fromWeb3JsTransaction(
   web3JsTransaction: Web3JsTransaction
 ): Transaction {
-  const message = fromWeb3JsMessage(web3JsTransaction.message);
   return {
-    message,
-    // @solana/web3.js cannot serialize V1 messages, so Umi does it.
-    serializedMessage:
-      message.version === 1
-        ? getTransactionV1MessageSerializer().serialize(message)
-        : web3JsTransaction.message.serialize(),
-    signatures: web3JsTransaction.signatures,
+    message: fromWeb3JsMessage(web3JsTransaction.message),
+    serializedMessage: web3JsTransaction.message.serialize(),
+    signatures: [...web3JsTransaction.signatures],
   };
 }
 

@@ -47,14 +47,16 @@ test('it can deserialize a V0 message', async (t) => {
 
 test('it can serialize a transaction', async (t) => {
   const umi = createUmi();
-  const [transaction, web3JsTransaction] = createV0Transaction(umi);
+  const [transaction, web3JsTransaction] = await createV0Transaction(umi);
   const serialized = umi.transactions.serialize(transaction);
   t.deepEqual(serialized, web3JsTransaction.serialize());
 });
 
 test('it can deserialize a transaction', async (t) => {
   const umi = createUmi();
-  const [originalTransaction, web3JsTransaction] = createV0Transaction(umi);
+  const [originalTransaction, web3JsTransaction] = await createV0Transaction(
+    umi
+  );
   const serializedTransaction = web3JsTransaction.serialize();
   const deserializedTransaction = umi.transactions.deserialize(
     serializedTransaction

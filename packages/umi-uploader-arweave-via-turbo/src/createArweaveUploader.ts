@@ -21,7 +21,6 @@ import {
   UsdAmount,
 } from '@metaplex-foundation/umi';
 
-import { toWeb3JsPublicKey } from '@metaplex-foundation/umi-web3js-adapters';
 import { base58 } from '@metaplex-foundation/umi/serializers';
 import {
   LAMPORTS_PER_SOL,
@@ -266,7 +265,7 @@ export function createArweaveUploader(
 
     const { winc, url } = await arweave.createCheckoutSession({
       amount: USD(usdAmount),
-      owner: toWeb3JsPublicKey(context.payer.publicKey).toBase58(),
+      owner: context.payer.publicKey.toString(),
     });
     if (!url) {
       throw new Error('Failed to create Stripe Checkout Session');
@@ -344,7 +343,7 @@ export function createArweaveUploader(
     options: any
   ): Promise<TurboAuthenticatedClient> => {
     const wallet = {
-      publicKey: toWeb3JsPublicKey(payer.publicKey),
+      publicKey: new Web3JsPublicKey(payer.publicKey),
       signMessage: payer.signMessage,
     };
 

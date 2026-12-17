@@ -7,7 +7,6 @@ import {
 } from '@metaplex-foundation/umi';
 import { base58 } from '@metaplex-foundation/umi/serializers';
 import { createWeb3JsTransactionFactory } from '@metaplex-foundation/umi-transaction-factory-web3js';
-import { toWeb3JsTransactionConfig } from '@metaplex-foundation/umi-web3js-adapters';
 import { Connection } from '@solana/web3.js';
 import test from 'ava';
 import { createWeb3JsRpc } from '../src';
@@ -43,9 +42,13 @@ const toRpcResponse = ({ message, signatures }: Transaction) => ({
       })),
       ...(message.version === 1
         ? {
-            transactionConfig: toWeb3JsTransactionConfig(
-              message.transactionConfig
-            ),
+            transactionConfig: {
+              computeUnitLimit: message.transactionConfig?.computeUnitLimit,
+              priorityFee:
+                message.transactionConfig?.priorityFee === undefined
+                  ? undefined
+                  : Number(message.transactionConfig.priorityFee.basisPoints),
+            },
           }
         : { addressTableLookups: [] }),
     },
@@ -105,12 +108,13 @@ test('it can fetch a V1 transaction', async (t) => {
   const { rpc, requests } = createRpc(toRpcResponse(transaction));
   const fetched = await rpc.getTransaction(transaction.signatures[0]);
 
-  // It asks the node for V1 transactions.
+  // It asks the node for V1 transactions, using the connection's
+  // default commitment (`confirmed` in @solana/web3.js v3).
   t.like(requests[0], {
     method: 'getTransaction',
     params: [
       base58.deserialize(transaction.signatures[0])[0],
-      { maxSupportedTransactionVersion: 1 },
+      { commitment: 'confirmed', maxSupportedTransactionVersion: 1 },
     ],
   });
   t.is(fetched?.response.version, 1);

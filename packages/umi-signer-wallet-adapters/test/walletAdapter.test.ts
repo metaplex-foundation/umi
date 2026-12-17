@@ -55,7 +55,7 @@ test('it signs V1 transactions through a wallet that only knows stock web3.js', 
   >(
     web3JsTransaction: T
   ): Promise<T> => {
-    const bytes = web3JsTransaction.serialize();
+    const bytes = await web3JsTransaction.serialize();
     const parsed = Web3JsTransaction.deserialize(bytes);
     const messageBytes = bytes.slice(
       0,

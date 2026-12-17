@@ -3,7 +3,7 @@ import pkg from './package.json';
 
 export default createConfigs({
   pkg,
-  additionalExternals: ['@noble/curves/ed25519'],
+  additionalExternals: ['@noble/curves/ed25519', '@noble/hashes/sha256'],
   builds: [
     {
       dir: 'dist/esm',

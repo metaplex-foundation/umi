@@ -5,6 +5,7 @@ import {
   fromWeb3JsTransaction,
 } from '@metaplex-foundation/umi-web3js-adapters';
 import {
+  Blockhash,
   Keypair,
   SystemProgram,
   Transaction,
@@ -24,8 +25,8 @@ test('simulates a legacy transaction', async (t) => {
   const context = createNullContext();
   const rpc = createWeb3JsRpc(context, LOCALHOST);
 
-  const key1 = Keypair.generate();
-  const key2 = Keypair.generate();
+  const key1 = await Keypair.generate();
+  const key2 = await Keypair.generate();
 
   // tried with confirmed but wasn't registering the airdrop in time before trasnfer simulation
 
@@ -38,12 +39,12 @@ test('simulates a legacy transaction', async (t) => {
   const transferIx = SystemProgram.transfer({
     fromPubkey: key1.publicKey,
     toPubkey: key2.publicKey,
-    lamports: 500000000,
+    lamports: BigInt(500000000),
   });
 
   const legacyTransaction = new Transaction().add(transferIx);
-  legacyTransaction.recentBlockhash = blockhash.blockhash;
-  legacyTransaction.sign(key1);
+  legacyTransaction.recentBlockhash = blockhash.blockhash as Blockhash;
+  await legacyTransaction.sign(key1);
 
   const result = await rpc.simulateTransaction(
     fromWeb3JsLegacyTransaction(legacyTransaction),
@@ -74,8 +75,8 @@ test('simulates a V0 transaction', async (t) => {
   const context = createNullContext();
   const rpc = createWeb3JsRpc(context, LOCALHOST);
 
-  const key1 = Keypair.generate();
-  const key2 = Keypair.generate();
+  const key1 = await Keypair.generate();
+  const key2 = await Keypair.generate();
 
   // tried with confirmed but wasn't registering the airdrop in time before trasnfer simulation
 
@@ -89,17 +90,18 @@ test('simulates a V0 transaction', async (t) => {
     SystemProgram.transfer({
       fromPubkey: key1.publicKey,
       toPubkey: key2.publicKey,
-      lamports: 500000000,
+      lamports: BigInt(500000000),
     }),
   ];
 
   const messageV0 = new TransactionMessage({
     payerKey: key1.publicKey,
-    recentBlockhash: blockhash.blockhash,
+    recentBlockhash: blockhash.blockhash as Blockhash,
     instructions,
   }).compileToV0Message();
 
-  const versionedTx = new VersionedTransaction(messageV0, [key1.secretKey]);
+  const versionedTx = new VersionedTransaction(messageV0);
+  await versionedTx.sign([key1]);
   const result = await rpc.simulateTransaction(
     fromWeb3JsTransaction(versionedTx),
     {
@@ -129,8 +131,8 @@ test('simulates a transaction and fails with Insufficient rent err', async (t) =
   const context = createNullContext();
   const rpc = createWeb3JsRpc(context, LOCALHOST);
 
-  const key1 = Keypair.generate();
-  const key2 = Keypair.generate();
+  const key1 = await Keypair.generate();
+  const key2 = await Keypair.generate();
 
   // tried with confirmed but wasn't registering the airdrop in time before trasnfer simulation
 
@@ -144,17 +146,18 @@ test('simulates a transaction and fails with Insufficient rent err', async (t) =
     SystemProgram.transfer({
       fromPubkey: key1.publicKey,
       toPubkey: key2.publicKey,
-      lamports: 1000,
+      lamports: BigInt(1000),
     }),
   ];
 
   const messageV0 = new TransactionMessage({
     payerKey: key1.publicKey,
-    recentBlockhash: blockhash.blockhash,
+    recentBlockhash: blockhash.blockhash as Blockhash,
     instructions,
   }).compileToV0Message();
 
-  const versionedTx = new VersionedTransaction(messageV0, [key1.secretKey]);
+  const versionedTx = new VersionedTransaction(messageV0);
+  await versionedTx.sign([key1]);
   const result = await rpc.simulateTransaction(
     fromWeb3JsTransaction(versionedTx),
     {

@@ -7,6 +7,7 @@ import {
   TransactionMessage,
 } from '@metaplex-foundation/umi';
 import {
+  Blockhash,
   MessageV1,
   PublicKey as Web3JsPublicKey,
   VersionedTransaction,
@@ -32,15 +33,13 @@ const V1_WEB3JS_MESSAGE = new MessageV1({
     new Web3JsPublicKey('GmaDrppBC7P5ARKV8g3djiwP89vz1jLK23V2GBjuAEGB'),
     new Web3JsPublicKey('11111111111111111111111111111111'),
   ],
-  recentBlockhash: 'GeyAFFRY3WGpmam2hbgrKw4rbU2RKzfVLm5QLSeZwTZE',
+  recentBlockhash: 'GeyAFFRY3WGpmam2hbgrKw4rbU2RKzfVLm5QLSeZwTZE' as Blockhash,
   compiledInstructions: [
     { programIdIndex: 1, accountKeyIndexes: [0], data: new Uint8Array([1, 2]) },
   ],
   transactionConfig: {
     computeUnitLimit: 30_000,
-    heapSize: null,
-    loadedAccountsDataSizeLimit: null,
-    priorityFee: 5_000,
+    priorityFeeLamports: BigInt(5_000),
   },
 });
 
@@ -73,14 +72,14 @@ test('it can convert a V1 message from web3.js', (t) => {
   t.deepEqual(fromWeb3JsMessage(V1_WEB3JS_MESSAGE), V1_MESSAGE);
 });
 
-test('it can convert a V1 message to a serializable web3.js message', (t) => {
+test('it can convert a V1 message to a web3.js message that serializes like Umi', (t) => {
   const web3JsMessage = toWeb3JsMessage(V1_MESSAGE);
   t.true(web3JsMessage instanceof SerializableMessageV1);
   t.deepEqual(fromWeb3JsMessage(web3JsMessage), V1_MESSAGE);
   t.deepEqual(web3JsMessage.serialize(), V1_TRANSACTION.serializedMessage);
 });
 
-test('it can convert a V1 transaction to a serializable web3.js transaction', (t) => {
+test('it can convert a V1 transaction to a web3.js transaction that serializes like Umi', (t) => {
   const web3JsTransaction = toWeb3JsTransaction(V1_TRANSACTION);
   t.is(web3JsTransaction.message.version, 1);
   t.deepEqual(
@@ -90,32 +89,25 @@ test('it can convert a V1 transaction to a serializable web3.js transaction', (t
 });
 
 test('it can convert a V1 transaction parsed by web3.js', (t) => {
-  // web3.js can parse V1 transactions but not serialize them, Umi can.
   const serialized = getTransactionV1Serializer().serialize(V1_TRANSACTION);
   const web3JsTransaction = VersionedTransaction.deserialize(serialized);
   t.deepEqual(fromWeb3JsTransaction(web3JsTransaction), V1_TRANSACTION);
 });
 
-test('it refuses to convert a priority fee that web3.js cannot represent', (t) => {
-  const message = {
-    ...V1_MESSAGE,
-    transactionConfig: { priorityFee: lamports(2n ** 60n) },
-  };
-  t.throws(() => toWeb3JsMessage(message), {
-    message: /cannot be represented/,
-  });
+test('it round-trips a priority fee above Number.MAX_SAFE_INTEGER', (t) => {
+  // web3.js v3 models the priority fee as a bigint, so nothing is lost.
+  const config = { priorityFee: lamports(BigInt(2) ** BigInt(60)) };
+  t.deepEqual(
+    fromWeb3JsTransactionConfig(toWeb3JsTransactionConfig(config)),
+    config
+  );
 });
 
-test('it refuses a priority fee from web3.js that lost precision', (t) => {
-  t.throws(
-    () =>
-      fromWeb3JsTransactionConfig({
-        computeUnitLimit: null,
-        heapSize: null,
-        loadedAccountsDataSizeLimit: null,
-        priorityFee: 2 ** 60,
-      }),
-    { message: /safe integer/ }
+test('it serializes V1 messages exactly like Umi does', (t) => {
+  const message = { ...V1_MESSAGE, transactionConfig: {} };
+  t.deepEqual(
+    toWeb3JsMessage(message).serialize(),
+    getTransactionV1MessageSerializer().serialize(message)
   );
 });
 
@@ -128,7 +120,7 @@ test('it converts every transaction config field in both directions', (t) => {
   };
   const web3JsConfig = toWeb3JsTransactionConfig(config);
   t.deepEqual(web3JsConfig, {
-    priorityFee: 5_000,
+    priorityFeeLamports: BigInt(5_000),
     computeUnitLimit: 30_000,
     loadedAccountsDataSizeLimit: 1024 * 1024,
     heapSize: 65_536,
@@ -137,14 +129,9 @@ test('it converts every transaction config field in both directions', (t) => {
 });
 
 test('it converts empty and zero configs without inventing values', (t) => {
-  const allNull = {
-    computeUnitLimit: null,
-    heapSize: null,
-    loadedAccountsDataSizeLimit: null,
-    priorityFee: null,
-  };
-  t.deepEqual(toWeb3JsTransactionConfig(undefined), allNull);
-  t.deepEqual(fromWeb3JsTransactionConfig(allNull), {});
+  t.deepEqual(toWeb3JsTransactionConfig(undefined), {});
+  t.deepEqual(fromWeb3JsTransactionConfig(undefined), {});
+  t.deepEqual(fromWeb3JsTransactionConfig({}), {});
   t.deepEqual(
     fromWeb3JsTransactionConfig(
       toWeb3JsTransactionConfig({ priorityFee: lamports(0) })

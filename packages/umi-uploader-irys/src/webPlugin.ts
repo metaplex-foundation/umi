@@ -5,16 +5,11 @@ import {
   createSignerFromKeypair,
   signTransaction,
   Context,
+  Transaction,
 } from '@metaplex-foundation/umi';
 import {
-  fromWeb3JsKeypair,
-  fromWeb3JsLegacyTransaction,
-  toWeb3JsLegacyTransaction,
-  toWeb3JsPublicKey,
-} from '@metaplex-foundation/umi-web3js-adapters';
-import {
   Connection as Web3JsConnection,
-  Keypair as Web3JsKeypair,
+  PublicKey as Web3JsPublicKey,
   SendOptions as Web3JsSendOptions,
   Signer as Web3JsSigner,
   Transaction as Web3JsTransaction,
@@ -40,7 +35,7 @@ export const irysUploader = (options?: IrysUploaderOptions): UmiPlugin => ({
 });
 
 export function createIrysUploader(
-  context: Pick<Context, 'rpc' | 'payer' | 'eddsa'>,
+  context: Pick<Context, 'rpc' | 'payer' | 'eddsa' | 'transactions'>,
   uploaderOptions: IrysUploaderOptions = {}
 ): IrysUploader {
   return CIU(initWebIrys, context, uploaderOptions);
@@ -50,10 +45,24 @@ export const initWebIrys = async (
   address: string,
   payer: Signer,
   options: any,
-  context: any
+  context: Pick<Context, 'rpc' | 'eddsa' | 'transactions'>
 ): Promise<BaseWebIrys> => {
+  // The Irys SDK works with @solana/web3.js v1 objects, so we convert
+  // through the wire format rather than the v3-based umi-web3js-adapters.
+  const fromWeb3JsLegacyTransaction = (
+    web3JsTransaction: Web3JsTransaction
+  ): Transaction =>
+    context.transactions.deserialize(
+      web3JsTransaction.serialize({
+        requireAllSignatures: false,
+        verifySignatures: false,
+      })
+    );
+  const toWeb3JsLegacyTransaction = (transaction: Transaction) =>
+    Web3JsTransaction.from(context.transactions.serialize(transaction));
+
   const wallet: IrysWalletAdapter = {
-    publicKey: toWeb3JsPublicKey(payer.publicKey),
+    publicKey: new Web3JsPublicKey(payer.publicKey),
     signMessage: (message: Uint8Array) => payer.signMessage(message),
     signTransaction: async (web3JsTransaction: Web3JsTransaction) =>
       toWeb3JsLegacyTransaction(
@@ -75,7 +84,7 @@ export const initWebIrys = async (
       const signers = web3JsSigners.map((web3JsSigner) =>
         createSignerFromKeypair(
           context,
-          fromWeb3JsKeypair(Web3JsKeypair.fromSecretKey(web3JsSigner.secretKey))
+          context.eddsa.createKeypairFromSecretKey(web3JsSigner.secretKey)
         )
       );
 
