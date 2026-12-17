@@ -9,10 +9,26 @@ export const PUBLIC_KEY_LENGTH = 32;
 
 /**
  * Defines a public key as a base58 string.
+ *
+ * Its brand is structurally identical to the `Address` type of
+ * `@solana/kit` (and of `@solana/web3.js` v3, e.g. `PublicKey.toBase58()`),
+ * so Umi public keys and Kit addresses can be used interchangeably,
+ * without Umi depending on Kit.
+ *
  * @category Signers and PublicKeys
  */
-export type PublicKey<TAddress extends string = string> = TAddress & {
-  readonly __publicKey: unique symbol;
+export type PublicKey<TAddress extends string = string> = TAddress &
+  KitAddressBrand;
+
+/**
+ * The nominal brand that `@solana/kit` uses for its `Address` type.
+ * Kit's brands are string-keyed (see `@solana/nominal-types`), which
+ * lets us reproduce them here without importing Kit.
+ * @category Signers and PublicKeys
+ */
+export type KitAddressBrand = {
+  readonly '__brand:@solana/kit': 'Address';
+  readonly '__stringEncoding:@solana/kit': 'base58';
 };
 
 /**
