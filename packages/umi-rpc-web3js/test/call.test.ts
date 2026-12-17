@@ -45,28 +45,21 @@ test('it calls RPC methods with named parameters', async (t) => {
   t.true(result.interface === 'V1_NFT');
 });
 
-// Test to directly compare positional and named parameter formats
-test('it handles both positional and named parameters correctly', async (t) => {
+test('it calls RPC methods with an inline positional config', async (t) => {
   // Given an RPC client
   const rpc = createWeb3JsRpc(createNullContext(), DEVNET_ENDPOINT);
-
-  // Testing with getAccountInfo method
   const address = '11111111111111111111111111111111';
 
-  // Call with positional parameters
-  const resultPositional = await rpc.call(
-    'getAccountInfo',
-    [address, { encoding: 'base64' }],
-    { commitment: 'confirmed' }
-  );
+  // When we call getAccountInfo with its config inline...
+  const inline = await rpc.call<any>('getAccountInfo', [
+    address,
+    { encoding: 'base64', commitment: 'confirmed' },
+  ]);
 
-  // Call with the same parameters but as named parameters
-  const resultNamed = await rpc.call<any, Record<string, any>>(
-    'getAccountInfo',
-    { address, encoding: 'base64' },
-    { commitment: 'confirmed' }
-  );
-
-  // Both calls should succeed and return the same result
-  t.deepEqual(resultNamed, resultPositional);
+  // Then the node accepts it and returns the System Program account.
+  // Note: Solana RPC methods like getAccountInfo do not accept named
+  // parameters, and appending a separate commitment object would send a
+  // third parameter, which the node rejects. Before web3.js v3, such
+  // JSON-RPC errors were silently resolved as `undefined`.
+  t.true(inline.value.executable);
 });
