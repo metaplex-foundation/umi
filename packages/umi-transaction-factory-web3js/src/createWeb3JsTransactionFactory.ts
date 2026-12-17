@@ -12,8 +12,8 @@ import {
 import {
   fromWeb3JsMessage,
   toWeb3JsMessageFromInput,
+  Web3JsVersionedTransaction as Web3JsTransaction,
 } from '@metaplex-foundation/umi-web3js-adapters';
-import { VersionedTransaction as Web3JsTransaction } from '@solana/web3.js';
 
 export type Web3JsTransactionFactoryOptions = {
   /**

@@ -1,6 +1,7 @@
 import {
   base58,
   lamports,
+  SdkError,
   TransactionInput,
   TransactionMessage,
   TransactionV1Config,
@@ -16,6 +17,10 @@ import {
 } from '@solana/web3.js';
 import { toWeb3JsInstruction } from './Instruction';
 import { fromWeb3JsPublicKey, toWeb3JsPublicKey } from './PublicKey';
+import type {
+  Web3JsMessageLike,
+  Web3JsTransactionConfigLike,
+} from './Web3JsLike';
 
 /**
  * @deprecated `@solana/web3.js` v3 serializes V1 messages natively,
@@ -25,15 +30,19 @@ import { fromWeb3JsPublicKey, toWeb3JsPublicKey } from './PublicKey';
 export class SerializableMessageV1 extends Web3JsMessageV1 {}
 
 export function fromWeb3JsMessage(
-  message: Web3JsVersionedMessage
+  message: Web3JsMessageLike
 ): TransactionMessage {
   const common = {
-    header: message.header,
+    header: {
+      numRequiredSignatures: message.header.numRequiredSignatures,
+      numReadonlySignedAccounts: message.header.numReadonlySignedAccounts,
+      numReadonlyUnsignedAccounts: message.header.numReadonlyUnsignedAccounts,
+    },
     accounts: message.staticAccountKeys.map(fromWeb3JsPublicKey),
     blockhash: message.recentBlockhash,
     instructions: message.compiledInstructions.map((instruction) => ({
       programIndex: instruction.programIdIndex,
-      accountIndexes: instruction.accountKeyIndexes,
+      accountIndexes: [...instruction.accountKeyIndexes],
       data: new Uint8Array(instruction.data),
     })),
   };
@@ -45,13 +54,18 @@ export function fromWeb3JsMessage(
       transactionConfig: fromWeb3JsTransactionConfig(message.transactionConfig),
     };
   }
+  if (message.version !== 'legacy' && message.version !== 0) {
+    throw new SdkError(
+      `Unsupported @solana/web3.js message version: ${message.version}.`
+    );
+  }
   return {
     version: message.version,
     ...common,
-    addressLookupTables: message.addressTableLookups.map((lookup) => ({
+    addressLookupTables: (message.addressTableLookups ?? []).map((lookup) => ({
       publicKey: fromWeb3JsPublicKey(lookup.accountKey),
-      writableIndexes: lookup.writableIndexes,
-      readonlyIndexes: lookup.readonlyIndexes,
+      writableIndexes: [...lookup.writableIndexes],
+      readonlyIndexes: [...lookup.readonlyIndexes],
     })),
   };
 }
@@ -142,11 +156,21 @@ export function toWeb3JsMessageFromInput(
 }
 
 export function fromWeb3JsTransactionConfig(
-  config: Web3JsTransactionConfig | undefined
+  config: Web3JsTransactionConfigLike | null | undefined
 ): TransactionV1Config {
   const transactionConfig: TransactionV1Config = {};
   if (config?.priorityFeeLamports != null) {
     transactionConfig.priorityFee = lamports(config.priorityFeeLamports);
+  } else if (config?.priorityFee != null) {
+    // web3.js v1 models the fee as a number, which has already lost
+    // precision above Number.MAX_SAFE_INTEGER.
+    if (!Number.isSafeInteger(config.priorityFee)) {
+      throw new SdkError(
+        `Invalid priority fee from @solana/web3.js: ${config.priorityFee}. ` +
+          'Expected a safe integer.'
+      );
+    }
+    transactionConfig.priorityFee = lamports(config.priorityFee);
   }
   if (config?.computeUnitLimit != null) {
     transactionConfig.computeUnitLimit = config.computeUnitLimit;

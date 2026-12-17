@@ -1,4 +1,8 @@
-import { base58, Transaction } from '@metaplex-foundation/umi';
+import {
+  base58,
+  getTransactionV1MessageSerializer,
+  Transaction,
+} from '@metaplex-foundation/umi';
 import {
   SIGNATURE_LENGTH_IN_BYTES,
   Transaction as Web3JsLegacyTransaction,
@@ -6,6 +10,10 @@ import {
   VersionedTransaction as Web3JsTransaction,
 } from '@solana/web3.js';
 import { fromWeb3JsMessage, toWeb3JsMessage } from './TransactionMessage';
+import type {
+  Web3JsLegacyTransactionLike,
+  Web3JsVersionedTransactionLike,
+} from './Web3JsLike';
 
 /**
  * @deprecated `@solana/web3.js` v3 serializes V1 transactions natively,
@@ -15,12 +23,19 @@ import { fromWeb3JsMessage, toWeb3JsMessage } from './TransactionMessage';
 export class SerializableVersionedTransaction extends Web3JsTransaction {}
 
 export function fromWeb3JsTransaction(
-  web3JsTransaction: Web3JsTransaction
+  web3JsTransaction: Web3JsVersionedTransactionLike
 ): Transaction {
+  const message = fromWeb3JsMessage(web3JsTransaction.message);
   return {
-    message: fromWeb3JsMessage(web3JsTransaction.message),
-    serializedMessage: web3JsTransaction.message.serialize(),
-    signatures: [...web3JsTransaction.signatures],
+    message,
+    // web3.js v1 cannot serialize V1 messages, so Umi does it.
+    serializedMessage:
+      message.version === 1
+        ? getTransactionV1MessageSerializer().serialize(message)
+        : new Uint8Array(web3JsTransaction.message.serialize()),
+    signatures: web3JsTransaction.signatures.map(
+      (signature) => new Uint8Array(signature)
+    ),
   };
 }
 
@@ -34,7 +49,7 @@ export function toWeb3JsTransaction(
 }
 
 export function fromWeb3JsLegacyTransaction(
-  web3JsLegacyTransaction: Web3JsLegacyTransaction
+  web3JsLegacyTransaction: Web3JsLegacyTransactionLike
 ): Transaction {
   const web3JsMessage = web3JsLegacyTransaction.compileMessage();
   const web3JsLegacySignatures = web3JsLegacyTransaction.signatures.reduce(
@@ -49,14 +64,14 @@ export function fromWeb3JsLegacyTransaction(
 
   const signatures = [];
   for (let i = 0; i < web3JsMessage.header.numRequiredSignatures; i += 1) {
-    const pubkey = web3JsMessage.accountKeys[i].toBase58();
+    const pubkey = web3JsMessage.staticAccountKeys[i].toBase58();
     const signature = web3JsLegacySignatures[pubkey] ?? null;
     signatures.push(signature ?? new Uint8Array(SIGNATURE_LENGTH_IN_BYTES));
   }
 
   return {
     message: fromWeb3JsMessage(web3JsMessage),
-    serializedMessage: web3JsMessage.serialize(),
+    serializedMessage: new Uint8Array(web3JsMessage.serialize()),
     signatures,
   };
 }

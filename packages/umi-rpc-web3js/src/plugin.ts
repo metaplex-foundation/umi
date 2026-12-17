@@ -1,5 +1,5 @@
 import { UmiPlugin } from '@metaplex-foundation/umi';
-import type { Connection as Web3JsConnection } from '@solana/web3.js';
+import type { Web3JsConnection } from '@metaplex-foundation/umi-web3js-adapters';
 import { createWeb3JsRpc, Web3JsRpcOptions } from './createWeb3JsRpc';
 
 export function web3JsRpc(

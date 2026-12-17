@@ -51,18 +51,16 @@ import {
   fromWeb3JsPublicKey,
   toWeb3JsPublicKey,
   toWeb3JsTransaction,
+  Web3JsAccountInfo,
+  Web3JsBlockhash,
+  Web3JsConnection,
+  Web3JsConnectionConfig,
+  Web3JsGetProgramAccountsFilter,
+  Web3JsPublicKey,
+  Web3JsTokenBalance,
+  Web3JsTransactionConfirmationStrategy,
 } from '@metaplex-foundation/umi-web3js-adapters';
 import { base58 } from '@metaplex-foundation/umi/serializers';
-import {
-  AccountInfo as Web3JsAccountInfo,
-  Blockhash as Web3JsBlockhash,
-  Connection as Web3JsConnection,
-  ConnectionConfig as Web3JsConnectionConfig,
-  GetProgramAccountsFilter as Web3JsGetProgramAccountsFilter,
-  PublicKey as Web3JsPublicKey,
-  TokenBalance as Web3JsTokenBalance,
-  TransactionConfirmationStrategy as Web3JsTransactionConfirmationStrategy,
-} from '@solana/web3.js';
 
 export type Web3JsRpcOptions = Commitment | Web3JsConnectionConfig;
 

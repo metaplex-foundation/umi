@@ -1,11 +1,12 @@
 import { Keypair } from '@metaplex-foundation/umi';
 import { Keypair as Web3JsKeypair } from '@solana/web3.js';
 import { fromWeb3JsPublicKey } from './PublicKey';
+import type { Web3JsKeypairLike } from './Web3JsLike';
 
-export function fromWeb3JsKeypair(keypair: Web3JsKeypair): Keypair {
+export function fromWeb3JsKeypair(keypair: Web3JsKeypairLike): Keypair {
   return {
     publicKey: fromWeb3JsPublicKey(keypair.publicKey),
-    secretKey: keypair.secretKey,
+    secretKey: new Uint8Array(keypair.secretKey),
   };
 }
 
