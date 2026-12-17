@@ -2,11 +2,13 @@
   "$schema": "https://unpkg.com/@changesets/config@2.2.0/schema.json",
   "changelog": [
     "@changesets/changelog-github",
-    { "repo": "metaplex-foundation/umi" }
+    {
+      "repo": "metaplex-foundation/umi"
+    }
   ],
   "commit": false,
   "fixed": [],
-  "linked": [["**"]],
+  "linked": [],
   "access": "public",
   "baseBranch": "main",
   "updateInternalDependencies": "minor",
