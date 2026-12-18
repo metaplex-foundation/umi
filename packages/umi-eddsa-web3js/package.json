@@ -28,18 +28,17 @@
     "test": "ava"
   },
   "dependencies": {
-    "@metaplex-foundation/umi-web3js-adapters": "workspace:^",
-    "@noble/curves": "^1.0.0",
+    "@noble/curves": "^1.4.2",
+    "@noble/hashes": "^1.4.0",
     "yaml": "^2.7.0"
   },
   "peerDependencies": {
-    "@metaplex-foundation/umi": "workspace:^",
-    "@solana/web3.js": "^1.99.0"
+    "@metaplex-foundation/umi": "workspace:^"
   },
   "devDependencies": {
     "@ava/typescript": "^3.0.1",
     "@metaplex-foundation/umi": "workspace:^",
-    "@solana/web3.js": "^1.99.0",
+    "@solana/web3.js": "^3.2.1",
     "ava": "^5.1.0"
   },
   "publishConfig": {

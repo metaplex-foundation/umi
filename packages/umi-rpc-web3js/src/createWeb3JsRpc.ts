@@ -51,19 +51,16 @@ import {
   fromWeb3JsPublicKey,
   toWeb3JsPublicKey,
   toWeb3JsTransaction,
+  Web3JsAccountInfo,
+  Web3JsBlockhash,
+  Web3JsConnection,
+  Web3JsConnectionConfig,
+  Web3JsGetProgramAccountsFilter,
+  Web3JsPublicKey,
+  Web3JsTokenBalance,
+  Web3JsTransactionConfirmationStrategy,
 } from '@metaplex-foundation/umi-web3js-adapters';
 import { base58 } from '@metaplex-foundation/umi/serializers';
-import {
-  AccountInfo as Web3JsAccountInfo,
-  Connection as Web3JsConnection,
-  ConnectionConfig as Web3JsConnectionConfig,
-  GetProgramAccountsFilter as Web3JsGetProgramAccountsFilter,
-  PublicKey as Web3JsPublicKey,
-  TokenBalance as Web3JsTokenBalance,
-  TransactionConfirmationStrategy as Web3JsTransactionConfirmationStrategy,
-} from '@solana/web3.js';
-import type { JSONRPCCallbackTypePlain } from 'jayson';
-import type RpcClient from 'jayson/lib/client/browser';
 
 export type Web3JsRpcOptions = Commitment | Web3JsConnectionConfig;
 
@@ -82,12 +79,21 @@ export function createWeb3JsRpc(
   rpcOptions?: Web3JsRpcOptions
 ): RpcInterface & { connection: Web3JsConnection } {
   let connection: Web3JsConnection | null = null;
+  const customFetch =
+    typeof endpointOrConnection === 'string' &&
+    rpcOptions &&
+    typeof rpcOptions === 'object'
+      ? rpcOptions.fetch
+      : undefined;
   const getConnection = () => {
     if (connection) {
       return connection;
     }
     if (typeof endpointOrConnection === 'string') {
-      connection = new Web3JsConnection(endpointOrConnection, rpcOptions);
+      connection = new Web3JsConnection(
+        endpointOrConnection,
+        withDefaultCommitment(rpcOptions)
+      );
     } else {
       connection = endpointOrConnection;
     }
@@ -180,8 +186,11 @@ export function createWeb3JsRpc(
 
   const getLatestBlockhash = async (
     options: RpcGetLatestBlockhashOptions = {}
-  ): Promise<BlockhashWithExpiryBlockHeight> =>
-    getConnection().getLatestBlockhash(options);
+  ): Promise<BlockhashWithExpiryBlockHeight> => {
+    const { blockhash, lastValidBlockHeight } =
+      await getConnection().getLatestBlockhash(options);
+    return { blockhash, lastValidBlockHeight: Number(lastValidBlockHeight) };
+  };
 
   const getTransaction = async (
     signature: TransactionSignature,
@@ -265,7 +274,7 @@ export function createWeb3JsRpc(
         costUnits: (meta as any).costUnits
           ? BigInt((meta as any).costUnits)
           : null,
-        err: meta.err,
+        err: parseTransactionError(meta.err),
       },
     };
   };
@@ -281,9 +290,10 @@ export function createWeb3JsRpc(
     return response.value.map((status) => {
       if (!status) return null;
       return {
-        slot: status.slot,
-        confirmations: status.confirmations,
-        error: status.err,
+        slot: Number(status.slot),
+        confirmations:
+          status.confirmations === null ? null : Number(status.confirmations),
+        error: parseTransactionError(status.err),
         commitment: status.confirmationStatus ?? null,
       };
     });
@@ -324,8 +334,6 @@ export function createWeb3JsRpc(
     params?: Params,
     options: RpcCallOptions = {}
   ): Promise<Result> => {
-    const client = (getConnection() as any)._rpcClient as RpcClient;
-
     // Handle both array and object params
     const resolvedParams = Array.isArray(params)
       ? resolveCallParams(
@@ -339,21 +347,39 @@ export function createWeb3JsRpc(
           options.extra
         );
 
-    return new Promise((resolve, reject) => {
-      const callback: JSONRPCCallbackTypePlain = (error, response) => {
-        if (error) {
-          reject(error);
-        } else {
-          resolve(response.result);
-        }
-      };
-
-      if (options.id) {
-        client.request(method, resolvedParams, options.id, callback);
-      } else {
-        client.request(method, resolvedParams, callback);
-      }
+    // @solana/web3.js v3 only exposes a typed Kit RPC client, which cannot
+    // send arbitrary methods with named params. So we send the raw
+    // JSON-RPC request ourselves, using the connection's endpoint,
+    // HTTP headers and, when we created the connection, its custom fetch.
+    const fetchFn = customFetch ?? globalThis.fetch;
+    const response = await fetchFn(getConnection().rpcEndpoint, {
+      method: 'POST',
+      headers: {
+        ...((getConnection().rpcHttpHeaders ?? {}) as Record<string, string>),
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: options.id ?? nextCallId(),
+        method,
+        params: resolvedParams,
+      }),
+      signal: options.signal as AbortSignal | undefined,
     });
+    if (!response.ok) {
+      throw new Error(
+        `RPC call "${method}" failed with HTTP ${response.status}: ${response.statusText}`
+      );
+    }
+    const json = await response.json();
+    if (json.error) {
+      const error = new Error(
+        json.error.message ?? `RPC call "${method}" failed`
+      );
+      Object.assign(error, { code: json.error.code, data: json.error.data });
+      throw error;
+    }
+    return json.result as Result;
   };
 
   const sendTransaction = async (
@@ -363,7 +389,18 @@ export function createWeb3JsRpc(
     try {
       const signature = await getConnection().sendRawTransaction(
         context.transactions.serialize(transaction),
-        options
+        {
+          skipPreflight: options.skipPreflight,
+          preflightCommitment: options.preflightCommitment,
+          maxRetries:
+            options.maxRetries === undefined
+              ? undefined
+              : BigInt(options.maxRetries),
+          minContextSlot:
+            options.minContextSlot === undefined
+              ? undefined
+              : BigInt(options.minContextSlot),
+        }
       );
       return base58.serialize(signature);
     } catch (error: any) {
@@ -392,7 +429,36 @@ export function createWeb3JsRpc(
         },
         replaceRecentBlockhash: options.replaceRecentBlockhash,
       });
-      return result.value;
+      const { err, logs, accounts, returnData, unitsConsumed } = result.value;
+      return {
+        err: parseTransactionError(err),
+        logs: logs ? [...logs] : null,
+        unitsConsumed:
+          unitsConsumed === undefined ? undefined : Number(unitsConsumed),
+        accounts: accounts?.map((account) =>
+          account
+            ? {
+                executable: account.executable,
+                owner: account.owner,
+                lamports: Number(account.lamports),
+                data: [...account.data],
+                rentEpoch:
+                  account.rentEpoch === undefined
+                    ? undefined
+                    : Number(account.rentEpoch),
+              }
+            : null
+        ),
+        returnData,
+        replacementBlockhash: result.value.replacementBlockhash
+          ? {
+              blockhash: result.value.replacementBlockhash.blockhash,
+              lastValidBlockHeight: BigInt(
+                result.value.replacementBlockhash.lastValidBlockHeight
+              ),
+            }
+          : null,
+      };
     } catch (error: any) {
       let resolvedError: ProgramError | null = null;
       if (error instanceof Error && 'logs' in error) {
@@ -408,11 +474,17 @@ export function createWeb3JsRpc(
   const confirmTransaction = async (
     signature: TransactionSignature,
     options: RpcConfirmTransactionOptions
-  ): Promise<RpcConfirmTransactionResult> =>
-    getConnection().confirmTransaction(
-      parseConfirmStrategy(signature, options),
-      options.commitment
-    );
+  ): Promise<RpcConfirmTransactionResult> => {
+    const { context: rpcContext, value } =
+      await getConnection().confirmTransaction(
+        parseConfirmStrategy(signature, options),
+        options.commitment
+      );
+    return {
+      context: { slot: Number(rpcContext.slot) },
+      value: { err: parseTransactionError(value.err) },
+    };
+  };
 
   return {
     getEndpoint: (): string => getConnection().rpcEndpoint,
@@ -425,7 +497,7 @@ export function createWeb3JsRpc(
     getBalance,
     getRent,
     getSlot: async (options: RpcGetSlotOptions = {}) =>
-      getConnection().getSlot(options),
+      Number(await getConnection().getSlot(options)),
     getLatestBlockhash,
     getTransaction,
     getSignatureStatuses,
@@ -439,6 +511,47 @@ export function createWeb3JsRpc(
       return getConnection();
     },
   };
+}
+
+let callId = 0;
+const nextCallId = () => {
+  callId += 1;
+  return String(callId);
+};
+
+/**
+ * `@solana/web3.js` v3 defaults to the `confirmed` commitment when none
+ * is given, whereas v1 left it to the RPC node, which uses `finalized`.
+ * We keep the v1 behaviour so upgrading Umi does not silently weaken
+ * the commitment level of existing applications.
+ */
+function withDefaultCommitment(
+  rpcOptions?: Web3JsRpcOptions
+): Web3JsRpcOptions {
+  if (typeof rpcOptions === 'string') return rpcOptions;
+  return { ...rpcOptions, commitment: rpcOptions?.commitment ?? 'finalized' };
+}
+
+/**
+ * `@solana/web3.js` v3 decodes the numbers inside transaction errors as
+ * bigints (e.g. `{ InstructionError: [0n, { Custom: 6000n }] }`), whereas
+ * Umi has always exposed them as plain numbers. These values are tiny
+ * indexes and error codes, so we convert them back to keep Umi's contract.
+ */
+function parseTransactionError<T>(error: T): T {
+  if (typeof error === 'bigint') return Number(error) as T;
+  if (Array.isArray(error)) {
+    return error.map((item) => parseTransactionError(item)) as T;
+  }
+  if (error !== null && typeof error === 'object') {
+    return Object.fromEntries(
+      Object.entries(error).map(([key, value]) => [
+        key,
+        parseTransactionError(value),
+      ])
+    ) as T;
+  }
+  return error;
 }
 
 function parseAccount(
@@ -479,11 +592,13 @@ function parseConfirmStrategy(
   if (options.strategy.type === 'blockhash') {
     return {
       ...options.strategy,
+      blockhash: options.strategy.blockhash as Web3JsBlockhash,
       signature: base58.deserialize(signature)[0],
     };
   }
   return {
     ...options.strategy,
+    nonceValue: options.strategy.nonceValue as Web3JsBlockhash,
     signature: base58.deserialize(signature)[0],
     nonceAccountPubkey: toWeb3JsPublicKey(options.strategy.nonceAccountPubkey),
   };

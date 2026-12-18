@@ -1,33 +1,44 @@
 import type { PublicKey, Signer, Transaction } from '@metaplex-foundation/umi';
 import {
-  PublicKey as Web3JsPublicKey,
-  Transaction as Web3JsTransaction,
-  VersionedTransaction as Web3JsVersionedTransaction,
-} from '@solana/web3.js';
-import {
   fromWeb3JsPublicKey,
   fromWeb3JsTransaction,
   toWeb3JsTransaction,
+  type Web3JsPublicKeyLike,
+  type Web3JsVersionedTransaction,
+  type Web3JsVersionedTransactionLike,
 } from '@metaplex-foundation/umi-web3js-adapters';
 import {
   OperationNotSupportedByWalletAdapterError,
   UninitializedWalletAdapterError,
 } from './errors';
 
-type Web3JsTransactionOrVersionedTransaction =
-  | Web3JsTransaction
-  | Web3JsVersionedTransaction;
-
+/**
+ * The parts of a wallet adapter that Umi uses.
+ *
+ * This is structural so that wallets built on web3.js v1 (such as
+ * `@solana/wallet-adapter-react`'s `useWallet()`) or on web3.js v3 can both
+ * be passed in. Umi hands the wallet a web3.js v3 `VersionedTransaction`,
+ * whose `serialize()` is synchronous and wire-compatible with v1, and reads
+ * back whatever `VersionedTransaction` the wallet returns by its shape.
+ */
 export type WalletAdapter = {
-  publicKey: Web3JsPublicKey | null;
+  publicKey: Web3JsPublicKeyLike | null;
   signMessage?: (message: Uint8Array) => Promise<Uint8Array>;
-  signTransaction?: <T extends Web3JsTransactionOrVersionedTransaction>(
-    transaction: T
-  ) => Promise<T>;
-  signAllTransactions?: <T extends Web3JsTransactionOrVersionedTransaction>(
-    transactions: T[]
-  ) => Promise<T[]>;
+  // `never` parameters let any wallet's generic signature be assigned here.
+  signTransaction?: (
+    transaction: never
+  ) => Promise<Web3JsVersionedTransactionLike>;
+  signAllTransactions?: (
+    transactions: never[]
+  ) => Promise<Web3JsVersionedTransactionLike[]>;
 };
+
+type SignTransaction = (
+  transaction: Web3JsVersionedTransaction
+) => Promise<Web3JsVersionedTransactionLike>;
+type SignAllTransactions = (
+  transactions: Web3JsVersionedTransaction[]
+) => Promise<Web3JsVersionedTransactionLike[]>;
 
 export const createSignerFromWalletAdapter = (
   walletAdapter: WalletAdapter
@@ -53,8 +64,9 @@ export const createSignerFromWalletAdapter = (
       throw new OperationNotSupportedByWalletAdapterError('signTransaction');
     }
 
+    const signTransaction = walletAdapter.signTransaction as SignTransaction;
     return fromWeb3JsTransaction(
-      await walletAdapter.signTransaction(toWeb3JsTransaction(transaction))
+      await signTransaction(toWeb3JsTransaction(transaction))
     );
   },
 
@@ -67,9 +79,10 @@ export const createSignerFromWalletAdapter = (
       );
     }
 
-    const web3JsTransactions = transactions.map(toWeb3JsTransaction);
-    const signedTransactions = await walletAdapter.signAllTransactions(
-      web3JsTransactions
+    const signAllTransactions =
+      walletAdapter.signAllTransactions as SignAllTransactions;
+    const signedTransactions = await signAllTransactions(
+      transactions.map(toWeb3JsTransaction)
     );
 
     return signedTransactions.map(fromWeb3JsTransaction);

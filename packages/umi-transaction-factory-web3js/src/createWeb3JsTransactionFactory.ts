@@ -12,8 +12,8 @@ import {
 import {
   fromWeb3JsMessage,
   toWeb3JsMessageFromInput,
+  Web3JsVersionedTransaction as Web3JsTransaction,
 } from '@metaplex-foundation/umi-web3js-adapters';
-import { VersionedTransaction as Web3JsTransaction } from '@solana/web3.js';
 
 export type Web3JsTransactionFactoryOptions = {
   /**
@@ -27,9 +27,8 @@ export function createWeb3JsTransactionFactory(
   options: Web3JsTransactionFactoryOptions = {}
 ): TransactionFactoryInterface {
   const create = (input: TransactionInput): Transaction => {
-    // @solana/web3.js models the V1 compute budget with JS numbers, which
-    // cannot hold a u64 priority fee. Compile the accounts without it and
-    // keep the caller's exact config on the Umi message instead.
+    // Compile the accounts without the V1 config and keep the caller's
+    // exact config on the Umi message, so it round-trips unchanged.
     const web3JsMessage = toWeb3JsMessageFromInput(
       input.version === 1 ? { ...input, transactionConfig: undefined } : input
     );
@@ -47,7 +46,7 @@ export function createWeb3JsTransactionFactory(
     return {
       message,
       serializedMessage: serializeMessage(message),
-      signatures: web3JsTransaction.signatures,
+      signatures: [...web3JsTransaction.signatures],
     };
   };
 

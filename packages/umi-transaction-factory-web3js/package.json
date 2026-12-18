@@ -31,14 +31,13 @@
     "@metaplex-foundation/umi-web3js-adapters": "workspace:^"
   },
   "peerDependencies": {
-    "@metaplex-foundation/umi": "workspace:^",
-    "@solana/web3.js": "^1.99.0"
+    "@metaplex-foundation/umi": "workspace:^"
   },
   "devDependencies": {
     "@ava/typescript": "^3.0.1",
     "@metaplex-foundation/umi": "workspace:^",
     "@metaplex-foundation/umi-eddsa-web3js": "workspace:^",
-    "@solana/web3.js": "^1.99.0",
+    "@solana/web3.js": "^3.2.1",
     "ava": "^5.1.0"
   },
   "publishConfig": {

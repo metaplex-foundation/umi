@@ -42,7 +42,6 @@
     "@metaplex-foundation/umi-http-fetch": "workspace:^",
     "@metaplex-foundation/umi-rpc-web3js": "workspace:^",
     "ava": "^5.1.0",
-    "typescript": "^4.5.4",
     "@types/node-fetch": "^2.6.2"
   },
   "publishConfig": {

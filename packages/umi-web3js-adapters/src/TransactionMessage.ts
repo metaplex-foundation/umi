@@ -1,6 +1,5 @@
 import {
   base58,
-  getTransactionV1MessageSerializer,
   lamports,
   SdkError,
   TransactionInput,
@@ -9,41 +8,41 @@ import {
 } from '@metaplex-foundation/umi';
 import {
   AddressLookupTableAccount as Web3JsAddressLookupTableAccount,
+  Blockhash as Web3JsBlockhash,
   Message as Web3JsMessageLegacy,
   MessageV0 as Web3JsMessageV0,
   MessageV1 as Web3JsMessageV1,
-  TransactionConfig as Web3JsTransactionConfig,
+  V1TransactionConfig as Web3JsTransactionConfig,
   VersionedMessage as Web3JsVersionedMessage,
 } from '@solana/web3.js';
 import { toWeb3JsInstruction } from './Instruction';
 import { fromWeb3JsPublicKey, toWeb3JsPublicKey } from './PublicKey';
+import type {
+  Web3JsMessageLike,
+  Web3JsTransactionConfigLike,
+} from './Web3JsLike';
 
 /**
- * A `MessageV1` that can be serialized.
- *
- * `@solana/web3.js` can only deserialize V1 messages, so this
- * subclass serializes them using Umi's own codec. This is what
- * allows wallet adapters and other web3.js consumers to sign
- * and send V1 transactions created by Umi.
+ * @deprecated `@solana/web3.js` v3 serializes V1 messages natively,
+ * so this subclass no longer overrides anything. Use `MessageV1` from
+ * `@solana/web3.js` instead. Kept for backwards compatibility.
  */
-export class SerializableMessageV1 extends Web3JsMessageV1 {
-  serialize(): Uint8Array {
-    return getTransactionV1MessageSerializer().serialize(
-      fromWeb3JsMessage(this)
-    );
-  }
-}
+export class SerializableMessageV1 extends Web3JsMessageV1 {}
 
 export function fromWeb3JsMessage(
-  message: Web3JsVersionedMessage
+  message: Web3JsMessageLike
 ): TransactionMessage {
   const common = {
-    header: message.header,
+    header: {
+      numRequiredSignatures: message.header.numRequiredSignatures,
+      numReadonlySignedAccounts: message.header.numReadonlySignedAccounts,
+      numReadonlyUnsignedAccounts: message.header.numReadonlyUnsignedAccounts,
+    },
     accounts: message.staticAccountKeys.map(fromWeb3JsPublicKey),
     blockhash: message.recentBlockhash,
     instructions: message.compiledInstructions.map((instruction) => ({
       programIndex: instruction.programIdIndex,
-      accountIndexes: instruction.accountKeyIndexes,
+      accountIndexes: [...instruction.accountKeyIndexes],
       data: new Uint8Array(instruction.data),
     })),
   };
@@ -55,13 +54,18 @@ export function fromWeb3JsMessage(
       transactionConfig: fromWeb3JsTransactionConfig(message.transactionConfig),
     };
   }
+  if (message.version !== 'legacy' && message.version !== 0) {
+    throw new SdkError(
+      `Unsupported @solana/web3.js message version: ${message.version}.`
+    );
+  }
   return {
     version: message.version,
     ...common,
-    addressLookupTables: message.addressTableLookups.map((lookup) => ({
+    addressLookupTables: (message.addressTableLookups ?? []).map((lookup) => ({
       publicKey: fromWeb3JsPublicKey(lookup.accountKey),
-      writableIndexes: lookup.writableIndexes,
-      readonlyIndexes: lookup.readonlyIndexes,
+      writableIndexes: [...lookup.writableIndexes],
+      readonlyIndexes: [...lookup.readonlyIndexes],
     })),
   };
 }
@@ -73,7 +77,7 @@ export function toWeb3JsMessage(
     return new Web3JsMessageLegacy({
       header: message.header,
       accountKeys: message.accounts.map(toWeb3JsPublicKey),
-      recentBlockhash: message.blockhash,
+      recentBlockhash: message.blockhash as Web3JsBlockhash,
       instructions: message.instructions.map((instruction) => ({
         programIdIndex: instruction.programIndex,
         accounts: instruction.accountIndexes,
@@ -92,7 +96,7 @@ export function toWeb3JsMessage(
     return new SerializableMessageV1({
       header: message.header,
       staticAccountKeys: message.accounts.map(toWeb3JsPublicKey),
-      recentBlockhash: message.blockhash,
+      recentBlockhash: message.blockhash as Web3JsBlockhash,
       compiledInstructions,
       transactionConfig: toWeb3JsTransactionConfig(message.transactionConfig),
     });
@@ -101,7 +105,7 @@ export function toWeb3JsMessage(
   return new Web3JsMessageV0({
     header: message.header,
     staticAccountKeys: message.accounts.map(toWeb3JsPublicKey),
-    recentBlockhash: message.blockhash,
+    recentBlockhash: message.blockhash as Web3JsBlockhash,
     compiledInstructions,
     addressTableLookups: message.addressLookupTables.map((lookup) => ({
       accountKey: toWeb3JsPublicKey(lookup.publicKey),
@@ -118,7 +122,7 @@ export function toWeb3JsMessageFromInput(
     const legacyMessage = Web3JsMessageLegacy.compile({
       payerKey: toWeb3JsPublicKey(input.payer),
       instructions: input.instructions.map(toWeb3JsInstruction),
-      recentBlockhash: input.blockhash,
+      recentBlockhash: input.blockhash as Web3JsBlockhash,
     });
     if (input.version === 'legacy') {
       return legacyMessage;
@@ -134,7 +138,7 @@ export function toWeb3JsMessageFromInput(
   return Web3JsMessageV0.compile({
     payerKey: toWeb3JsPublicKey(input.payer),
     instructions: input.instructions.map(toWeb3JsInstruction),
-    recentBlockhash: input.blockhash,
+    recentBlockhash: input.blockhash as Web3JsBlockhash,
     addressLookupTableAccounts: input.addressLookupTables?.map(
       (account) =>
         new Web3JsAddressLookupTableAccount({
@@ -143,7 +147,7 @@ export function toWeb3JsMessageFromInput(
             addresses: account.addresses.map(toWeb3JsPublicKey),
             authority: undefined,
             deactivationSlot: BigInt(`0x${'ff'.repeat(8)}`),
-            lastExtendedSlot: 0,
+            lastExtendedSlot: BigInt(0),
             lastExtendedSlotStartIndex: 0,
           },
         })
@@ -152,11 +156,14 @@ export function toWeb3JsMessageFromInput(
 }
 
 export function fromWeb3JsTransactionConfig(
-  config: Web3JsTransactionConfig
+  config: Web3JsTransactionConfigLike | null | undefined
 ): TransactionV1Config {
   const transactionConfig: TransactionV1Config = {};
-  if (config.priorityFee != null) {
-    // A fee above Number.MAX_SAFE_INTEGER has already lost precision.
+  if (config?.priorityFeeLamports != null) {
+    transactionConfig.priorityFee = lamports(config.priorityFeeLamports);
+  } else if (config?.priorityFee != null) {
+    // web3.js v1 models the fee as a number, which has already lost
+    // precision above Number.MAX_SAFE_INTEGER.
     if (!Number.isSafeInteger(config.priorityFee)) {
       throw new SdkError(
         `Invalid priority fee from @solana/web3.js: ${config.priorityFee}. ` +
@@ -165,14 +172,14 @@ export function fromWeb3JsTransactionConfig(
     }
     transactionConfig.priorityFee = lamports(config.priorityFee);
   }
-  if (config.computeUnitLimit != null) {
+  if (config?.computeUnitLimit != null) {
     transactionConfig.computeUnitLimit = config.computeUnitLimit;
   }
-  if (config.loadedAccountsDataSizeLimit != null) {
+  if (config?.loadedAccountsDataSizeLimit != null) {
     transactionConfig.loadedAccountsDataSizeLimit =
       config.loadedAccountsDataSizeLimit;
   }
-  if (config.heapSize != null) {
+  if (config?.heapSize != null) {
     transactionConfig.heapSize = config.heapSize;
   }
   return transactionConfig;
@@ -181,22 +188,19 @@ export function fromWeb3JsTransactionConfig(
 export function toWeb3JsTransactionConfig(
   config: TransactionV1Config = {}
 ): Web3JsTransactionConfig {
-  const priorityFee = config.priorityFee?.basisPoints;
-  // web3.js models the fee as a number and, like its own reader, we refuse
-  // to silently narrow a u64 that a number cannot hold.
-  if (
-    priorityFee !== undefined &&
-    priorityFee > BigInt(Number.MAX_SAFE_INTEGER)
-  ) {
-    throw new SdkError(
-      `A priority fee of ${priorityFee} lamports cannot be represented by ` +
-        `@solana/web3.js, which models it as a number (max ${Number.MAX_SAFE_INTEGER}).`
-    );
+  const web3JsConfig: Web3JsTransactionConfig = {};
+  if (config.priorityFee !== undefined) {
+    web3JsConfig.priorityFeeLamports = config.priorityFee.basisPoints;
   }
-  return {
-    computeUnitLimit: config.computeUnitLimit ?? null,
-    heapSize: config.heapSize ?? null,
-    loadedAccountsDataSizeLimit: config.loadedAccountsDataSizeLimit ?? null,
-    priorityFee: priorityFee === undefined ? null : Number(priorityFee),
-  };
+  if (config.computeUnitLimit !== undefined) {
+    web3JsConfig.computeUnitLimit = config.computeUnitLimit;
+  }
+  if (config.loadedAccountsDataSizeLimit !== undefined) {
+    web3JsConfig.loadedAccountsDataSizeLimit =
+      config.loadedAccountsDataSizeLimit;
+  }
+  if (config.heapSize !== undefined) {
+    web3JsConfig.heapSize = config.heapSize;
+  }
+  return web3JsConfig;
 }

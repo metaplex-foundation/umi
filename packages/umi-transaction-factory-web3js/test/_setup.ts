@@ -20,6 +20,7 @@ import {
   toWeb3JsTransaction,
 } from '@metaplex-foundation/umi-web3js-adapters';
 import {
+  Blockhash,
   SystemProgram,
   AddressLookupTableAccount as Web3JsAddressLookupTableAccount,
   TransactionInstruction as Web3JsInstruction,
@@ -39,7 +40,7 @@ export const createTransferInstruction = (
   const web3JsInstruction = SystemProgram.transfer({
     fromPubkey: toWeb3JsPublicKey(signer.publicKey),
     toPubkey: toWeb3JsPublicKey(generateSigner(umi).publicKey),
-    lamports: 1_000_000_000,
+    lamports: BigInt(1_000_000_000),
   });
   const instruction = fromWeb3JsInstruction(web3JsInstruction);
   return [instruction, web3JsInstruction, [signer]];
@@ -53,7 +54,7 @@ export const createLegacyMessage = (
   const web3JsLegacyMessage = Web3JsLegacyMessage.compile({
     payerKey: toWeb3JsPublicKey(payer.publicKey),
     instructions: [web3JsInstruction],
-    recentBlockhash: '11111111111111111111111111111111',
+    recentBlockhash: '11111111111111111111111111111111' as Blockhash,
   });
   return [
     fromWeb3JsMessage(web3JsLegacyMessage),
@@ -70,13 +71,13 @@ export const createV0Message = (
   const web3JsV0Message = Web3JsV0Message.compile({
     payerKey: toWeb3JsPublicKey(payer.publicKey),
     instructions: [web3JsInstruction],
-    recentBlockhash: '11111111111111111111111111111111',
+    recentBlockhash: '11111111111111111111111111111111' as Blockhash,
     addressLookupTableAccounts: [
       new Web3JsAddressLookupTableAccount({
         key: toWeb3JsPublicKey(generateSigner(umi).publicKey),
         state: {
           deactivationSlot: BigInt(`0x${'ff'.repeat(8)}`),
-          lastExtendedSlot: 0,
+          lastExtendedSlot: BigInt(0),
           lastExtendedSlotStartIndex: 0,
           addresses: [
             web3JsInstruction.keys[1].pubkey,
@@ -93,12 +94,12 @@ export const createV0Message = (
   ];
 };
 
-export const createV0Transaction = (
+export const createV0Transaction = async (
   umi: Umi
-): [Transaction, Web3JsTransaction] => {
+): Promise<[Transaction, Web3JsTransaction]> => {
   const [, web3JsV0Message, signers] = createV0Message(umi);
   const web3JsTransaction = new Web3JsTransaction(web3JsV0Message);
-  web3JsTransaction.sign(signers.map(toWeb3JsKeypair));
+  await web3JsTransaction.sign(await Promise.all(signers.map(toWeb3JsKeypair)));
   return [fromWeb3JsTransaction(web3JsTransaction), web3JsTransaction];
 };
 

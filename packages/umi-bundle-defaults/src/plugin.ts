@@ -16,7 +16,7 @@ import {
   web3JsTransactionFactory,
   Web3JsTransactionFactoryOptions,
 } from '@metaplex-foundation/umi-transaction-factory-web3js';
-import type { Connection as Web3JsConnection } from '@solana/web3.js';
+import type { Web3JsConnection } from '@metaplex-foundation/umi-web3js-adapters';
 
 export function defaultPlugins(
   endpoint: string,
