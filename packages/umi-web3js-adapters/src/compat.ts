@@ -17,6 +17,43 @@ export type Web3JsCompatBuffer = typeof globalThis extends {
   ? B
   : Uint8Array;
 
+const BASE58_ALPHABET =
+  '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+const BASE58_MAP = new Uint8Array(128).fill(255);
+for (let i = 0; i < BASE58_ALPHABET.length; i += 1) {
+  BASE58_MAP[BASE58_ALPHABET.charCodeAt(i)] = i;
+}
+
+/**
+ * Decodes a base58 string into bytes (the base-x algorithm, as in `bs58`).
+ * web3.js v3's string constructor is ~10x slower than v1's, and Umi keys are
+ * base58 strings, so the compat key is built from bytes decoded here.
+ * Returns `null` for invalid characters.
+ */
+function decodeBase58(value: string): Uint8Array | null {
+  let zeros = 0;
+  while (zeros < value.length && value[zeros] === '1') zeros += 1;
+  const size = Math.ceil(((value.length - zeros) * 733) / 1000) + 1;
+  const bytes = new Uint8Array(size);
+  let length = 0;
+  for (let i = zeros; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    let carry = code < 128 ? BASE58_MAP[code] : 255;
+    if (carry === 255) return null;
+    let j = 0;
+    for (let k = size - 1; (carry !== 0 || j < length) && k >= 0; k -= 1) {
+      carry += 58 * bytes[k];
+      bytes[k] = carry & 0xff;
+      carry >>= 8;
+      j += 1;
+    }
+    length = j;
+  }
+  const result = new Uint8Array(zeros + length);
+  result.set(bytes.subarray(size - length), zeros);
+  return result;
+}
+
 /**
  * A web3.js v3 `PublicKey` that also works where web3.js v1 expects its own
  * `PublicKey`, such as `@solana/spl-token` 0.4 or v1's `SystemInstruction`.
@@ -28,6 +65,16 @@ export type Web3JsCompatBuffer = typeof globalThis extends {
 export class Web3JsCompatPublicKey extends Web3JsPublicKey {
   private cachedBn: BN | undefined;
 
+  constructor(value: ConstructorParameters<typeof Web3JsPublicKey>[0]) {
+    // Decode strings here: much faster than web3.js v3's string path.
+    // Invalid input falls through so web3.js throws its usual error.
+    const bytes =
+      typeof value === 'string' && value.length <= 44
+        ? decodeBase58(value)
+        : null;
+    super(bytes && bytes.length === 32 ? bytes : value);
+  }
+
   /** The key as a big-endian `BN`, which web3.js v1 compares and copies. */
   get _bn(): BN {
     if (!this.cachedBn) {
@@ -37,6 +84,28 @@ export class Web3JsCompatPublicKey extends Web3JsPublicKey {
   }
 
   equals(publicKey: Web3JsPublicKeyLike): boolean {
+    if ((this as unknown) === publicKey) return true;
+    // web3.js v1 message compilation calls this O(n^2) times, so compare
+    // raw bytes or BNs rather than base58 strings.
+    const other = publicKey as {
+      _publicKeyBytes?: Uint8Array;
+      _bn?: BN;
+    };
+    if (other._publicKeyBytes) {
+      // A web3.js v3 key (or another compat key).
+      const left = (this as unknown as { _publicKeyBytes: Uint8Array })
+        ._publicKeyBytes;
+      const right = other._publicKeyBytes;
+      if (left.length !== right.length) return false;
+      for (let i = 0; i < left.length; i += 1) {
+        if (left[i] !== right[i]) return false;
+      }
+      return true;
+    }
+    if (other._bn) {
+      // A web3.js v1 key: compare BNs as v1 itself does.
+      return this._bn.eq(other._bn);
+    }
     return this.toBase58() === publicKey.toBase58();
   }
 

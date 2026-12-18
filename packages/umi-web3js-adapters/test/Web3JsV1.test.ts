@@ -15,6 +15,7 @@ import {
   toWeb3JsKeypair,
   toWeb3JsPublicKey,
   toWeb3JsTransaction,
+  Web3JsCompatPublicKey,
 } from '../src';
 
 // Apps may keep web3.js v1 while Umi depends on v3. These tests pass v1
@@ -239,4 +240,30 @@ test('toWeb3JsKeypair returns keypairs that work as web3.js v1 signers', async (
   );
   transaction.sign(signer);
   t.true(transaction.verifySignatures());
+});
+
+test('Web3JsCompatPublicKey decodes strings like web3.js and rejects bad input', (t) => {
+  const keys = [
+    PAYER,
+    OTHER,
+    PROGRAM,
+    'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA',
+    v1.Keypair.generate().publicKey.toBase58(),
+  ];
+  for (const key of keys) {
+    const compat = toWeb3JsPublicKey(publicKey(key));
+    t.deepEqual(compat.toBytes(), new v3.PublicKey(key).toBytes());
+    t.true(compat.equals(new v3.PublicKey(key)));
+    t.true(compat.equals(new v1.PublicKey(key)));
+    t.true(compat.equals({ toBase58: () => key }));
+    t.false(compat.equals(new v1.PublicKey(key === OTHER ? PAYER : OTHER)));
+    t.false(compat.equals(new v3.PublicKey(key === OTHER ? PAYER : OTHER)));
+  }
+  t.throws(() => new Web3JsCompatPublicKey('not-base58!'));
+  t.throws(() => new Web3JsCompatPublicKey('1111'));
+  t.true(
+    new Web3JsCompatPublicKey(new Uint8Array(32)).equals(
+      new v1.PublicKey(PROGRAM)
+    )
+  );
 });
