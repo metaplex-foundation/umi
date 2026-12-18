@@ -1,3 +1,4 @@
+export * from './compat';
 export * from './Instruction';
 export * from './Keypair';
 export * from './PublicKey';

@@ -1,5 +1,6 @@
 /* eslint-disable import/no-extraneous-dependencies */
 
+import { publicKey } from '@metaplex-foundation/umi';
 import * as v1 from '@solana/web3-v1';
 import * as v3 from '@solana/web3.js';
 import test from 'ava';
@@ -10,6 +11,9 @@ import {
   fromWeb3JsMessage,
   fromWeb3JsPublicKey,
   fromWeb3JsTransaction,
+  toWeb3JsInstruction,
+  toWeb3JsKeypair,
+  toWeb3JsPublicKey,
   toWeb3JsTransaction,
 } from '../src';
 
@@ -132,4 +136,107 @@ test('it matches v3 for web3.js v1 legacy transactions', (t) => {
     }).add(v3Instruction())
   );
   t.deepEqual(fromV1, fromV3);
+});
+
+// The other direction: what toWeb3Js* returns goes into web3.js v1 code.
+
+test('toWeb3JsPublicKey returns keys that web3.js v1 accepts', (t) => {
+  const key = toWeb3JsPublicKey(publicKey(PAYER));
+  const v1Key = new v1.PublicKey(PAYER);
+
+  // Typed as a v1 key without casts.
+  const asV1: v1.PublicKey = key;
+  t.truthy(asV1);
+
+  // Equality works both ways, and against v3 keys.
+  t.true(key.equals(v1Key));
+  t.true(v1Key.equals(key));
+  t.false(v1Key.equals(toWeb3JsPublicKey(publicKey(OTHER))));
+  t.true(key.equals(new v3.PublicKey(PAYER)));
+
+  // v1 can copy it and read its bytes.
+  t.is(new v1.PublicKey(key).toBase58(), PAYER);
+  t.deepEqual(key.toBuffer(), v1Key.toBuffer());
+  t.true(Buffer.isBuffer(key.toBuffer()));
+  t.deepEqual(new Uint8Array(key.encode()), new Uint8Array(v1Key.encode()));
+
+  // What spl-token's getAssociatedTokenAddressSync does with the owner/mint.
+  const tokenProgram = toWeb3JsPublicKey(
+    publicKey('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA')
+  );
+  const ataProgram = new v1.PublicKey(
+    'ATokenGPvbdGVxr1b2hdZsJbhoGs5b5PmGcU3u6K4n6'
+  );
+  t.true(v1.PublicKey.isOnCurve(key.toBuffer()));
+  const [ata] = v1.PublicKey.findProgramAddressSync(
+    [key.toBuffer(), tokenProgram.toBuffer(), key.toBuffer()],
+    ataProgram
+  );
+  const [expected] = v1.PublicKey.findProgramAddressSync(
+    [v1Key.toBuffer(), tokenProgram.toBuffer(), v1Key.toBuffer()],
+    ataProgram
+  );
+  t.true(ata.equals(expected));
+
+  // It is still a v3 key for v3 APIs.
+  t.true(key instanceof v3.PublicKey);
+});
+
+test('toWeb3JsInstruction returns instructions that web3.js v1 decodes', (t) => {
+  const from = publicKey(PAYER);
+  const to = publicKey(OTHER);
+  const umiInstruction = fromWeb3JsInstruction(
+    v1.SystemProgram.transfer({
+      fromPubkey: new v1.PublicKey(from),
+      toPubkey: new v1.PublicKey(to),
+      lamports: 42,
+    })
+  );
+  const instruction = toWeb3JsInstruction(umiInstruction);
+
+  // Typed as a v1 instruction without casts.
+  const asV1: v1.TransactionInstruction = instruction;
+
+  // v1's SystemInstruction checks the program id with equals() and decodes.
+  t.is(v1.SystemInstruction.decodeInstructionType(asV1), 'Transfer');
+  const decoded = v1.SystemInstruction.decodeTransfer(asV1);
+  t.is(decoded.fromPubkey.toBase58(), PAYER);
+  t.is(decoded.toPubkey.toBase58(), OTHER);
+  t.is(Number(decoded.lamports), 42);
+
+  // And a v1 transaction can hold and compile it.
+  const legacy = new v1.Transaction({
+    feePayer: new v1.PublicKey(PAYER),
+    recentBlockhash: BLOCKHASH,
+  }).add(asV1);
+  t.is(legacy.compileMessage().accountKeys.length, 3);
+});
+
+test('toWeb3JsKeypair returns keypairs that work as web3.js v1 signers', async (t) => {
+  const v1Keypair = v1.Keypair.generate();
+  const keypair = await toWeb3JsKeypair(fromWeb3JsKeypair(v1Keypair));
+
+  const signer: v1.Signer = keypair;
+  t.true(signer.publicKey.equals(v1Keypair.publicKey));
+  t.true(v1Keypair.publicKey.equals(signer.publicKey));
+  t.deepEqual(
+    new Uint8Array(signer.secretKey),
+    new Uint8Array(v1Keypair.secretKey)
+  );
+  t.true(keypair instanceof v3.Keypair);
+  t.is<string, string>(keypair.address, v1Keypair.publicKey.toBase58());
+
+  // v1 can sign a transaction with it.
+  const transaction = new v1.Transaction({
+    feePayer: v1Keypair.publicKey,
+    recentBlockhash: BLOCKHASH,
+  }).add(
+    v1.SystemProgram.transfer({
+      fromPubkey: v1Keypair.publicKey,
+      toPubkey: new v1.PublicKey(OTHER),
+      lamports: 1,
+    })
+  );
+  transaction.sign(signer);
+  t.true(transaction.verifySignatures());
 });

@@ -29,6 +29,7 @@
   },
   "dependencies": {
     "@solana/web3.js": "^3.2.1",
+    "bn.js": "^5.2.1",
     "buffer": "^6.0.3"
   },
   "peerDependencies": {
@@ -38,6 +39,7 @@
     "@ava/typescript": "^3.0.1",
     "@metaplex-foundation/umi": "workspace:^",
     "@solana/web3-v1": "npm:@solana/web3.js@1.99.0",
+    "@types/bn.js": "^5.1.0",
     "ava": "^5.1.0"
   },
   "publishConfig": {
