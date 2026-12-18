@@ -30,6 +30,7 @@ for (let i = 0; i < BASE58_ALPHABET.length; i += 1) {
  * base58 strings, so the compat key is built from bytes decoded here.
  * Returns `null` for invalid characters.
  */
+/* eslint-disable no-bitwise */
 function decodeBase58(value: string): Uint8Array | null {
   let zeros = 0;
   while (zeros < value.length && value[zeros] === '1') zeros += 1;
@@ -53,6 +54,7 @@ function decodeBase58(value: string): Uint8Array | null {
   result.set(bytes.subarray(size - length), zeros);
   return result;
 }
+/* eslint-enable no-bitwise */
 
 /**
  * A web3.js v3 `PublicKey` that also works where web3.js v1 expects its own
